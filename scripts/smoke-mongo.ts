@@ -1,16 +1,18 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { MongoClient, type Document } from 'mongodb';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import { parseConfigFileTextToJson } from 'typescript';
 const replica = await MongoMemoryReplSet.create({
   replSet: { count: 1, storageEngine: 'wiredTiger' },
   binary: { downloadDir: process.env.MONGOMS_DOWNLOAD_DIR || '/tmp/schoolledger-mongodb-binaries' },
 });
-const port = process.env.SMOKE_PORT || '3100';
+const cloudflare = process.argv.includes('--cloudflare');
+const port = process.env.SMOKE_PORT || (cloudflare ? '3101' : '3100');
 const env = {
   ...process.env,
   MONGODB_URI: replica.getUri(),
@@ -25,10 +27,14 @@ const env = {
   NODE_ENV: 'development' as const,
   SMOKE_BASE_URL: `http://127.0.0.1:${port}`,
 };
-const logDirectory = path.join(tmpdir(), 'schoolledger-mongo-smoke');
+const logDirectory = path.join(
+  tmpdir(),
+  cloudflare ? 'schoolledger-cloudflare-smoke' : 'schoolledger-mongo-smoke',
+);
 await mkdir(logDirectory, { recursive: true });
 const log = await open(path.join(logDirectory, 'server.log'), 'w', 0o600);
 let server: ChildProcess | undefined;
+const workerConfig = path.join(logDirectory, 'wrangler.json');
 async function command(binary: string, args: string[]) {
   const child = spawn(binary, args, { env, stdio: ['ignore', log.fd, log.fd] });
   const code = await new Promise<number | null>((resolve, reject) => {
@@ -64,11 +70,55 @@ try {
   }
 
   // Production bundle with temporary demo records seeded before production starts.
-  server = spawn(
-    process.execPath,
-    ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', port],
-    { env: { ...env, NODE_ENV: 'production' }, stdio: ['ignore', log.fd, log.fd] },
-  );
+  let serverArgs = [
+    'node_modules/next/dist/bin/next',
+    'start',
+    '--hostname',
+    '127.0.0.1',
+    '--port',
+    port,
+  ];
+  if (cloudflare) {
+    // Keep fixture bindings beside a temporary config, isolated from all private
+    // .env.local/.dev.vars files and any deployed Cloudflare resources.
+    const { config, error } = parseConfigFileTextToJson(
+      'wrangler.jsonc',
+      await readFile('wrangler.jsonc', 'utf8'),
+    );
+    if (error) throw new Error('Invalid Worker configuration.');
+    await writeFile(
+      workerConfig,
+      JSON.stringify({
+        ...config,
+        main: path.resolve(config.main),
+        assets: { ...config.assets, directory: path.resolve(config.assets.directory) },
+        vars: {
+          MONGODB_URI: env.MONGODB_URI,
+          MONGODB_DATABASE: env.MONGODB_DATABASE,
+          SCHOOL_NAME: env.SCHOOL_NAME,
+          SCHOOL_CURRENCY: env.SCHOOL_CURRENCY,
+        },
+      }),
+      { mode: 0o600 },
+    );
+    serverArgs = [
+      'node_modules/wrangler/bin/wrangler.js',
+      'dev',
+      '--config',
+      workerConfig,
+      '--local',
+      '--ip',
+      '127.0.0.1',
+      '--port',
+      port,
+      '--inspector-port',
+      '0',
+    ];
+  }
+  server = spawn(process.execPath, serverArgs, {
+    env: { ...env, NODE_ENV: 'production', WRANGLER_SEND_METRICS: 'false' },
+    stdio: ['ignore', log.fd, log.fd],
+  });
   let ready = false;
   for (let attempt = 0; attempt < 60; attempt++) {
     if (server.exitCode !== null)
@@ -84,7 +134,7 @@ try {
   if (!ready) throw new Error('Smoke server did not become ready.');
   await command('python3', ['scripts/http-smoke.py']);
   console.log(
-    'MongoDB HTTP smoke passed: login, all workspace routes, search, statements, receipts, CSV export and logout.',
+    `${cloudflare ? 'Cloudflare Worker' : 'Node.js'} MongoDB HTTP smoke passed: login, all workspace routes, search, statements, receipts, CSV export and logout.`,
   );
 } finally {
   if (server && server.exitCode === null) {
@@ -93,5 +143,6 @@ try {
     await exited;
   }
   await log.close();
+  if (cloudflare) await rm(workerConfig, { force: true });
   await replica.stop();
 }

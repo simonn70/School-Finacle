@@ -7,21 +7,26 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "format": "prettier --write src scripts/*.ts tests next.config.ts package.json tsconfig.json README.md",
-    "format:check": "prettier --check src scripts/*.ts tests next.config.ts package.json tsconfig.json README.md",
+    "format": "prettier --write src scripts/*.ts tests next.config.ts open-next.config.ts worker.ts wrangler.jsonc package.json tsconfig.json README.md",
+    "format:check": "prettier --check src scripts/*.ts tests next.config.ts open-next.config.ts worker.ts wrangler.jsonc package.json tsconfig.json README.md",
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build --webpack",
+    "build:cloudflare": "opennextjs-cloudflare build && node --import tsx scripts/prepare-worker-env.ts",
+    "preview": "npm run build:cloudflare && opennextjs-cloudflare preview",
+    "deploy": "npm run build:cloudflare && opennextjs-cloudflare deploy --keep-vars",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --experimental-test-isolation=none --test-concurrency=1 tests/*.test.ts",
     "db:migrate": "node --import tsx scripts/migrate.ts",
     "db:seed": "node --import tsx scripts/seed.ts",
     "setup": "npm run db:migrate && npm run db:seed",
-    "test:smoke": "node --import tsx scripts/smoke-mongo.ts"
+    "test:smoke": "node --import tsx scripts/smoke-mongo.ts",
+    "test:smoke:cloudflare": "node --import tsx scripts/smoke-mongo.ts --cloudflare"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.0",
     "@next/env": "^16.4.6",
+    "@opennextjs/cloudflare": "1.20.20",
     "bcryptjs": "^3.0.2",
     "lucide-react": "^0.468.0",
     "mongodb": "^6.22.0",
@@ -33,6 +38,7 @@
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
     "@types/jsdom": "^21.1.7",
     "@types/node": "^22.18.0",
     "@types/react": "^19.2.0",
@@ -42,6 +48,7 @@
     "node": "^22.20.0",
     "prettier": "^3.10.1",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "wrangler": "4.171.1"
   }
 }

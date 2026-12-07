@@ -8,13 +8,14 @@ import {
 } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import { schemas, references, type CollectionName } from './schema';
+import { closeConnection, connectionState } from './connection';
 
 export type Row = Record<string, unknown> & { id: string };
 type Stored = Row & { _id: string };
 export type Store = ReturnType<typeof store>;
-let connection: Promise<MongoClient> | undefined;
 export async function mongoClient() {
-  if (!connection) {
+  const state = connectionState();
+  if (!state.connection) {
     const uri = process.env.MONGODB_URI;
     if (!uri)
       throw new Error(
@@ -27,13 +28,13 @@ export async function mongoClient() {
       serverSelectionTimeoutMS: 10_000,
       connectTimeoutMS: 10_000,
     });
-    connection = client.connect().catch(async (error) => {
-      connection = undefined;
+    state.connection = client.connect().catch(async (error) => {
+      state.connection = undefined;
       await client.close();
       throw error;
     });
   }
-  return connection;
+  return state.connection;
 }
 export async function nativeDatabase() {
   return (await mongoClient()).db(process.env.MONGODB_DATABASE || 'schoolledger');
@@ -150,11 +151,7 @@ const database = {
       }),
     );
   },
-  async close() {
-    const pending = connection;
-    connection = undefined;
-    if (pending) await (await pending).close();
-  },
+  close: closeConnection,
 };
 export const db = () => database;
 export const number = (value: unknown) => Number(value ?? 0);

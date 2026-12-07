@@ -82,6 +82,30 @@ Use a setup role allowed to create collections and indexes. Use a runtime role r
 
 ### Cloudflare Workers
 
-This database migration does not configure or deploy a Cloudflare Worker. The project still builds as a standard Next.js Node.js application. Workers deployment needs a compatible Next.js build integration plus request-scoped MongoDB connections (or database operations hosted in a Durable Object), Node compatibility, Atlas network access, and Workers-runtime verification. The current connection pool is intended for Node.js processes; do not share its sockets across Worker requests. See [Cloudflare's MongoDB connection guide](https://developers.cloudflare.com/workers/databases/third-party-integrations/mongodb/) and [Next.js deployment guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/). Hyperdrive does not support MongoDB. Atlas's free tier covers the database only; application hosting has its own limits and pricing.
+The repository includes the OpenNext Cloudflare adapter and a checked-in `wrangler.jsonc`. The Worker name and `WORKER_SELF_REFERENCE` service are both `school-finacle`. Keep both values aligned with the Cloudflare dashboard project name; a mismatch causes deployment error 10143. No second Worker named `schoolledger` is needed.
+
+For the connected GitHub repository, configure Workers Builds as follows:
+
+| Setting        | Value                                          |
+| -------------- | ---------------------------------------------- |
+| Build command  | `npm run build:cloudflare`                     |
+| Deploy command | `npx opennextjs-cloudflare deploy --keep-vars` |
+| Root directory | Repository root                                |
+| Node.js        | 22 or later                                    |
+
+Set **runtime** `MONGODB_URI` as a secret under the Worker's **Settings → Variables and Secrets**. Set `MONGODB_DATABASE` to the same database initialized by setup. Build-only secrets do not configure the running app. School name and currency are stored in MongoDB by setup. Run `npm run setup` once from your trusted local/release environment with the intended Atlas database and initial administrator credentials; do not seed demo data into production. Configure Atlas network access for the deployed host.
+
+For an authenticated local CLI deployment, use `npm run deploy`. For local Workers verification:
+
+```bash
+npm run build:cloudflare
+npm run test:smoke:cloudflare
+# Or preview interactively using your local environment:
+npm run preview
+```
+
+The smoke check uses a disposable local MongoDB replica set and temporary Worker bindings, never your Atlas database. `worker.ts` scopes each MongoDB client to one request and closes it after the response stream ends or is cancelled. Standard Node.js hosting retains its process connection pool. Dynamic school pages do not require an R2 cache. Keep `.dev.vars`, `.env.local`, `.open-next` and `.wrangler` out of Git; their ignore rules are included. The Cloudflare build removes private local environment fallbacks from OpenNext's generated module; configure runtime secrets explicitly. Use an ignored `.dev.vars` file for private local Worker preview bindings.
+
+Direct Worker connections incur a connection handshake per request. See [Cloudflare's MongoDB connection guide](https://developers.cloudflare.com/workers/databases/third-party-integrations/mongodb/) and [OpenNext setup](https://opennext.js.org/cloudflare/get-started). Atlas's free tier covers the database only; Workers hosting has its own limits and pricing.
 
 Choose email recovery, MFA, external payment integration and historical snapshot reporting explicitly before extending those workflows.

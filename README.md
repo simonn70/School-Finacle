@@ -60,9 +60,11 @@ This is a single-school fee receivables application. It does not collect online 
 npm run typecheck
 npm test
 npm run build
-npm run test:smoke
+npm run test:smoke:cloudflare
 npm run format:check
 ```
+
+The default build targets Cloudflare Workers. For standard Node.js verification, use `npm run build:next` followed by `npm run test:smoke`.
 
 Financial integration tests start an isolated temporary MongoDB replica set using `mongodb-memory-server`, never your configured school database. The first run downloads a MongoDB binary into `/tmp/schoolledger-mongodb-binaries`; tests require permission to start local processes and open a local port. They cover keyboard student selection, field-error focus, preservation of entered values, reversal confirmation, period-aware navigation, FIFO allocation, reusable credit, concurrent submissions, unique receipts/references, reversals, discounts, full transaction rollback, schedule reapplication, relationship constraints and cross-period settlement.
 
@@ -74,7 +76,7 @@ Set `MONGODB_URI` and `MONGODB_DATABASE` using your host's secret/environment se
 npm ci
 npm run db:migrate
 npm run db:seed
-npm run build
+npm run build:next
 npm start
 ```
 
@@ -86,12 +88,14 @@ The repository includes the OpenNext Cloudflare adapter and a checked-in `wrangl
 
 For the connected GitHub repository, configure Workers Builds as follows:
 
-| Setting        | Value                                          |
-| -------------- | ---------------------------------------------- |
-| Build command  | `npm run build:cloudflare`                     |
-| Deploy command | `npx opennextjs-cloudflare deploy --keep-vars` |
-| Root directory | Repository root                                |
-| Node.js        | 22 or later                                    |
+| Setting        | Value                 |
+| -------------- | --------------------- |
+| Build command  | `npm run build`       |
+| Deploy command | `npx wrangler deploy` |
+| Root directory | Repository root       |
+| Node.js        | 22 or later           |
+
+`npm run build` runs the complete OpenNext build and removes private local environment fallbacks. The adapter invokes `npm run build:next` internally to avoid recursion. The explicit `build:cloudflare` command remains available. Wrangler preserves dashboard variables through `keep_vars` in the checked-in configuration. Building only with `build:next` produces `.next`, which is insufficient for Worker deployment and causes “Could not find compiled Open Next config.”
 
 Set **runtime** `MONGODB_URI` as a secret under the Worker's **Settings → Variables and Secrets**. Set `MONGODB_DATABASE` to the same database initialized by setup. Build-only secrets do not configure the running app. School name and currency are stored in MongoDB by setup. Run `npm run setup` once from your trusted local/release environment with the intended Atlas database and initial administrator credentials; do not seed demo data into production. Configure Atlas network access for the deployed host.
 

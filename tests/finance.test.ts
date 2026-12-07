@@ -2,7 +2,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
-import { db, nativeDatabase, number } from '../src/server/db';
+import { db, mongoClient, nativeDatabase, number } from '../src/server/db';
+import { withMongoRequest } from '../src/server/db/connection';
 import { initializeDatabase } from '../src/server/db/schema';
 import { chargeBalances, paymentBalances } from '../src/server/db/balances';
 import {
@@ -46,6 +47,49 @@ before(async () => {
 after(async () => {
   await db().close();
   await replica?.stop();
+});
+
+test('Worker bindings supply MongoDB credentials and database without process environment values', async () => {
+  const previousUri = process.env.MONGODB_URI;
+  const previousDatabase = process.env.MONGODB_DATABASE;
+  const clients: Awaited<ReturnType<typeof mongoClient>>[] = [];
+  try {
+    delete process.env.MONGODB_URI;
+    process.env.MONGODB_DATABASE = 'wrong_process_database';
+    const databases = ['worker_binding_a', 'worker_binding_b'];
+    const responses = await Promise.all(
+      databases.map((database) =>
+        withMongoRequest(
+          async () => {
+            const native = await nativeDatabase();
+            assert.equal(native.databaseName, database);
+            assert.equal((await native.command({ ping: 1 })).ok, 1);
+            const client = await mongoClient();
+            assert.equal(await mongoClient(), client);
+            clients.push(client);
+            return new Response('ready');
+          },
+          { uri: replica.getUri(), database },
+        ),
+      ),
+    );
+    assert.notEqual(clients[0], clients[1]);
+    await Promise.all(responses.map((response) => response.text()));
+  } finally {
+    process.env.MONGODB_URI = previousUri;
+    process.env.MONGODB_DATABASE = previousDatabase;
+  }
+});
+
+test('a missing Worker secret fails explicitly rather than using Node process credentials', async () => {
+  assert.ok(process.env.MONGODB_URI);
+  await assert.rejects(
+    withMongoRequest(async () => {
+      await nativeDatabase();
+      return new Response('unexpected');
+    }, {}),
+    { name: 'DatabaseConfigurationError', code: 'MONGODB_URI_MISSING' },
+  );
 });
 async function student() {
   const id = randomUUID();

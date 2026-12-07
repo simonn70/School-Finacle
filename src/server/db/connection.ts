@@ -1,7 +1,19 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { MongoClient } from 'mongodb';
 
-type ConnectionState = { connection?: Promise<MongoClient> };
+export type DatabaseConfiguration = { uri?: string; database?: string };
+type ConnectionState = {
+  connection?: Promise<MongoClient>;
+  configuration?: DatabaseConfiguration;
+};
+
+export class DatabaseConfigurationError extends Error {
+  readonly code = 'MONGODB_URI_MISSING';
+  constructor() {
+    super('Set the MONGODB_URI runtime secret before starting SchoolLedger.');
+    this.name = 'DatabaseConfigurationError';
+  }
+}
 // OpenNext bundles the app and the Worker entry point separately. Both must use
 // the same storage instance, including when requests stream concurrently.
 const storageKey = Symbol.for('schoolledger.mongo-request-storage');
@@ -15,6 +27,17 @@ export function connectionState() {
   return requests.getStore() ?? nodeConnection;
 }
 
+export function databaseConfiguration(): DatabaseConfiguration {
+  // An explicit Worker configuration is authoritative, even if its secret is
+  // absent. Never fall back to another request's process environment values.
+  return (
+    connectionState().configuration ?? {
+      uri: process.env.MONGODB_URI,
+      database: process.env.MONGODB_DATABASE,
+    }
+  );
+}
+
 export async function closeConnection(state = connectionState()) {
   const pending = state.connection;
   state.connection = undefined;
@@ -22,8 +45,11 @@ export async function closeConnection(state = connectionState()) {
 }
 
 /** Keep a Worker's database client alive until its response finishes streaming. */
-export function withMongoRequest(handle: () => Promise<Response>): Promise<Response> {
-  const state: ConnectionState = {};
+export function withMongoRequest(
+  handle: () => Promise<Response>,
+  configuration?: DatabaseConfiguration,
+): Promise<Response> {
+  const state: ConnectionState = { configuration };
   return requests.run(state, async () => {
     let finished = false;
     async function finish() {

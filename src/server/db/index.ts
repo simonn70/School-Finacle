@@ -8,7 +8,12 @@ import {
 } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import { schemas, references, type CollectionName } from './schema';
-import { closeConnection, connectionState } from './connection';
+import {
+  closeConnection,
+  connectionState,
+  databaseConfiguration,
+  DatabaseConfigurationError,
+} from './connection';
 
 export type Row = Record<string, unknown> & { id: string };
 type Stored = Row & { _id: string };
@@ -16,11 +21,8 @@ export type Store = ReturnType<typeof store>;
 export async function mongoClient() {
   const state = connectionState();
   if (!state.connection) {
-    const uri = process.env.MONGODB_URI;
-    if (!uri)
-      throw new Error(
-        'Set MONGODB_URI to your MongoDB Atlas connection string before starting SchoolLedger.',
-      );
+    const uri = databaseConfiguration().uri;
+    if (!uri) throw new DatabaseConfigurationError();
     const client = new MongoClient(uri, {
       maxPoolSize: 5,
       minPoolSize: 0,
@@ -37,7 +39,7 @@ export async function mongoClient() {
   return state.connection;
 }
 export async function nativeDatabase() {
-  return (await mongoClient()).db(process.env.MONGODB_DATABASE || 'schoolledger');
+  return (await mongoClient()).db(databaseConfiguration().database || 'schoolledger');
 }
 function clean(doc: Document | null): Row | undefined {
   if (!doc) return undefined;

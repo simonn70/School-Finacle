@@ -104,11 +104,12 @@ For an authenticated local CLI deployment, use `npm run deploy`. For local Worke
 ```bash
 npm run build:cloudflare
 npm run test:smoke:cloudflare
+npm run test:smoke:cloudflare:config
 # Or preview interactively using your local environment:
 npm run preview
 ```
 
-The smoke check uses a disposable local MongoDB replica set and temporary Worker bindings, never your Atlas database. `worker.ts` scopes each MongoDB client to one request and closes it after the response stream ends or is cancelled. Standard Node.js hosting retains its process connection pool. Dynamic school pages do not require an R2 cache. Keep `.dev.vars`, `.env.local`, `.open-next` and `.wrangler` out of Git; their ignore rules are included. The Cloudflare build removes private local environment fallbacks from OpenNext's generated module; configure runtime secrets explicitly. Use an ignored `.dev.vars` file for private local Worker preview bindings.
+The smoke check uses a disposable local MongoDB replica set and a temporary `.dev.vars` secret, never your Atlas database. The configuration check verifies that a missing secret returns a sign-in form error without issuing a session. `worker.ts` reads MongoDB configuration directly from the current request's Worker bindings, scopes each MongoDB client to that request, and closes it after the response stream ends or is cancelled. It does not depend on OpenNext copying secrets into `process.env`. Standard Node.js hosting reads its environment and retains its process connection pool. Dynamic school pages do not require an R2 cache. Keep `.dev.vars`, `.env.local`, `.open-next` and `.wrangler` out of Git; their ignore rules are included. The Cloudflare build removes private local environment fallbacks from OpenNext's generated module; configure runtime secrets explicitly. Use an ignored `.dev.vars` file for private local Worker preview bindings.
 
 Direct Worker connections incur a connection handshake per request. See [Cloudflare's MongoDB connection guide](https://developers.cloudflare.com/workers/databases/third-party-integrations/mongodb/) and [OpenNext setup](https://opennext.js.org/cloudflare/get-started). Atlas's free tier covers the database only; Workers hosting has its own limits and pricing.
 

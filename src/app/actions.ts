@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { authenticate, endSession, requireUser, requireFinance } from '@/server/auth';
 import { db } from '@/server/db';
+import { DatabaseConfigurationError } from '@/server/db/connection';
 import { audit } from '@/server/audit';
 import { text, optionalText, email, date, id, amount, birthDate } from '@/lib/validation';
 import { registerStudent } from '@/modules/students/service';
@@ -59,7 +60,17 @@ export async function loginAction(_: ActionState, form: FormData): Promise<Actio
     .object({ email: z.email().max(150), password: z.string().min(1).max(200) })
     .safeParse(fields(form));
   if (!parsed.success) return validationState(parsed.error);
-  const result = await authenticate(parsed.data.email, parsed.data.password);
+  let result;
+  try {
+    result = await authenticate(parsed.data.email, parsed.data.password);
+  } catch (error) {
+    if (!(error instanceof DatabaseConfigurationError)) throw error;
+    console.error(JSON.stringify({ event: 'SIGN_IN_CONFIGURATION_ERROR', code: error.code }));
+    return {
+      error:
+        'Sign-in is unavailable because the server database connection is not configured. Contact your administrator.',
+    };
+  }
   if ('error' in result) return result;
   redirect('/');
 }

@@ -7,11 +7,13 @@ import { setTimeout } from 'node:timers/promises';
 import { MongoClient, type Document } from 'mongodb';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { parseConfigFileTextToJson } from 'typescript';
+import assert from 'node:assert/strict';
 const replica = await MongoMemoryReplSet.create({
   replSet: { count: 1, storageEngine: 'wiredTiger' },
   binary: { downloadDir: process.env.MONGOMS_DOWNLOAD_DIR || '/tmp/schoolledger-mongodb-binaries' },
 });
 const cloudflare = process.argv.includes('--cloudflare');
+const missingSecret = cloudflare && process.argv.includes('--missing-secret');
 const port = process.env.SMOKE_PORT || (cloudflare ? '3101' : '3100');
 const env = {
   ...process.env,
@@ -35,6 +37,7 @@ await mkdir(logDirectory, { recursive: true });
 const log = await open(path.join(logDirectory, 'server.log'), 'w', 0o600);
 let server: ChildProcess | undefined;
 const workerConfig = path.join(logDirectory, 'wrangler.json');
+const workerSecrets = path.join(logDirectory, '.dev.vars');
 async function command(binary: string, args: string[]) {
   const child = spawn(binary, args, { env, stdio: ['ignore', log.fd, log.fd] });
   const code = await new Promise<number | null>((resolve, reject) => {
@@ -93,7 +96,6 @@ try {
         main: path.resolve(config.main),
         assets: { ...config.assets, directory: path.resolve(config.assets.directory) },
         vars: {
-          MONGODB_URI: env.MONGODB_URI,
           MONGODB_DATABASE: env.MONGODB_DATABASE,
           SCHOOL_NAME: env.SCHOOL_NAME,
           SCHOOL_CURRENCY: env.SCHOOL_CURRENCY,
@@ -101,6 +103,9 @@ try {
       }),
       { mode: 0o600 },
     );
+    await writeFile(workerSecrets, missingSecret ? '' : `MONGODB_URI=${env.MONGODB_URI}\n`, {
+      mode: 0o600,
+    });
     serverArgs = [
       'node_modules/wrangler/bin/wrangler.js',
       'dev',
@@ -132,10 +137,42 @@ try {
     await setTimeout(500);
   }
   if (!ready) throw new Error('Smoke server did not become ready.');
-  await command('python3', ['scripts/http-smoke.py']);
-  console.log(
-    `${cloudflare ? 'Cloudflare Worker' : 'Node.js'} MongoDB HTTP smoke passed: login, all workspace routes, search, statements, receipts, CSV export and logout.`,
-  );
+  if (missingSecret) {
+    const { JSDOM } = await import('jsdom');
+    const page = await fetch(`${env.SMOKE_BASE_URL}/login`);
+    const document = new JSDOM(await page.text()).window.document;
+    const form = [...document.querySelectorAll('form')].find((form) =>
+      form.querySelector('[name="email"]'),
+    );
+    assert.ok(form, 'The sign-in form should still render without a database secret.');
+    const fields = new FormData();
+    for (const input of form.querySelectorAll<HTMLInputElement>('input[name]'))
+      fields.append(input.name, input.value);
+    fields.set('email', env.ADMIN_EMAIL);
+    fields.set('password', env.ADMIN_PASSWORD);
+    const response = await fetch(`${env.SMOKE_BASE_URL}/login`, {
+      method: 'POST',
+      headers: { Origin: env.SMOKE_BASE_URL },
+      body: fields,
+      redirect: 'manual',
+    });
+    assert.equal(
+      response.status,
+      200,
+      'A missing secret should return a form error, not HTTP 500.',
+    );
+    assert.match(
+      await response.text(),
+      /Sign-in is unavailable because the server database connection/,
+    );
+    assert.equal(response.headers.get('set-cookie'), null);
+    console.log('Cloudflare missing-secret smoke passed: clear form error and no session issued.');
+  } else {
+    await command('python3', ['scripts/http-smoke.py']);
+    console.log(
+      `${cloudflare ? 'Cloudflare Worker' : 'Node.js'} MongoDB HTTP smoke passed: login, all workspace routes, search, statements, receipts, CSV export and logout.`,
+    );
+  }
 } finally {
   if (server && server.exitCode === null) {
     const exited = new Promise<void>((resolve) => server!.once('exit', () => resolve()));
@@ -143,6 +180,9 @@ try {
     await exited;
   }
   await log.close();
-  if (cloudflare) await rm(workerConfig, { force: true });
+  if (cloudflare) {
+    await rm(workerConfig, { force: true });
+    await rm(workerSecrets, { force: true });
+  }
   await replica.stop();
 }

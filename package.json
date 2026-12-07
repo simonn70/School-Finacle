@@ -14,7 +14,7 @@
     "build:next": "next build --webpack",
     "build:cloudflare": "opennextjs-cloudflare build && node --import tsx scripts/prepare-worker-env.ts",
     "preview": "npm run build:cloudflare && opennextjs-cloudflare preview",
-    "deploy": "npm run build:cloudflare && opennextjs-cloudflare deploy --keep-vars",
+    "deploy": "npm run build:cloudflare && opennextjs-cloudflare deploy",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --experimental-test-isolation=none --test-concurrency=1 tests/*.test.ts",

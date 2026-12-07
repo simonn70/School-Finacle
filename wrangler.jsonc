@@ -1,7 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "school-finacle",
-  "keep_vars": true,
+  "keep_vars": false,
+  "vars": {
+    "ADMIN_EMAIL": "admin@school.local",
+    "MONGODB_DATABASE": "schoolledger",
+    "SCHOOL_CURRENCY": "GHS",
+    "SCHOOL_NAME": "Oakfield Academy",
+    "SEED_DEMO": "false",
+  },
+  "secrets": {
+    "required": ["MONGODB_URI"],
+  },
   "main": "worker.ts",
   "compatibility_date": "2026-12-03",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],

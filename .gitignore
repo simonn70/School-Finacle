@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.data/
+.env
+.env.local
+.env.*
+!.env.example
+/.aws
+/.codex/
+/.agents/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/

@@ -1,0 +1,4 @@
+interface:
+  display_name: "School Finance UI"
+  short_description: "TailAdmin-inspired school finance screens"
+  default_prompt: "Use $school-finance-ui to build this school's Next.js finance screen with the selected TailAdmin design."

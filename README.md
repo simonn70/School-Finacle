@@ -1,0 +1,87 @@
+# SchoolLedger
+
+A full-stack Next.js school fee management application using the selected TailAdmin Finance design language. The interface is independently implemented; no TailAdmin paid template source or assets are included.
+
+## Run with MongoDB Atlas
+
+The application uses the native MongoDB Node.js driver. MongoDB Atlas Free (M0) is supported; it provides 512 MB of storage including indexes, shared resources, and a 100 operations/second limit. See [Atlas Free cluster limits](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/). Monitor usage as school records and audit history grow. Free clusters do not include managed backups; arrange exports and verify restoration before storing live school records.
+
+1. Create an Atlas Free cluster. Create a database user with access to the `schoolledger` database and configure Atlas Network Access for your application host.
+2. Copy `.env.example` to `.env.local` (merge the new MongoDB settings if the file already exists). Set `MONGODB_URI` using Atlas's Drivers connection string and `MONGODB_DATABASE=schoolledger`. URL-encode special characters in the database password. Keep the connection string private.
+3. Set `ADMIN_EMAIL`, an `ADMIN_PASSWORD` of at least 12 characters, and your school name/currency. Leave `SEED_DEMO=false` for real records. Set it to `true` only for a separate development database with fictional records.
+4. Run:
+
+```bash
+npm install
+npm run setup
+npm run dev
+```
+
+Open http://localhost:3000. Sign in with the administrator credentials you configured and change the password in Settings. Bootstrap credentials only create the first administrator; changing environment values later does not change an existing password. Setup can be rerun without resetting records or receipt counters. Run setup as one job at a time.
+
+Node.js 22 or later is required. A project-local Node 22 development dependency lets npm scripts run on older development hosts. Install a supported runtime normally for deployment.
+
+MongoDB transactions require Atlas or another replica set; a standalone local `mongod` is insufficient. Local development can use a separate Atlas database. The application no longer uses `DATABASE_URL`, `LOCAL_DATABASE_PATH`, or embedded PostgreSQL. Existing `.data/` files and legacy SQL migrations are preserved but are not imported into MongoDB by setup. Export and migrate existing records separately before switching a live school.
+
+## Implemented workflows
+
+- Login, expiring revocable server-side sessions, account login throttling, password changes and ADMIN/FINANCE/VIEWER permissions.
+- Student registration and editing, guardian reuse across siblings, multiple guardian links and historical class enrollments.
+- Academic periods, teachers and class assignments.
+- Class fee schedules, repeat-safe bill issuance and individual charges.
+- Partial payments, FIFO allocation across academic periods, unallocated credit, unique receipts and printable statements.
+- Administrator payment reversals and billing adjustments with audit events.
+- Period-based dashboard, payment method breakdown, class collection comparison, outstanding/overdue balances and arrears aging.
+- Authenticated CSV export, student search and filtering, responsive interface and dark theme.
+
+## Workspace and journeys
+
+The main navigation is Overview, Students, Fees, Payments and Reports, with School setup, Staff & access and Activity under Administration. Guardians live under Students; outstanding balances live under Fees. Existing route URLs remain available.
+
+Overview reconciles fees billed, payments applied to those fees and the remaining balance for the selected term. Overdue is shown as a subset of the balance. Actual receipts for the collection period are shown separately beside recent payments, since those receipts may pay older debt or remain as credit. Attention items are based on overdue balances, missing active-student enrollment and scheduled charges not yet issued to eligible students. Priority accounts are ranked by overdue balance. Charts and detailed comparisons live in Reports.
+
+New student admission numbers are generated automatically in the `ADM-0001` format. The form previews the next available number; the final number is assigned transactionally when registration is saved. The sequence continues beyond existing numbered admissions, and concurrent registrations receive distinct numbers. Existing student numbers are preserved.
+
+School setup follows Academic period → Classes → Student enrollment → Fee setup → Issue bills. Teachers are optional. Create or edit one record in a focused form, then use its saved-result next steps. A new period becomes the selected workspace context. Class editing loads existing names and teacher assignments. Class-to-student and student-to-fee links carry the class and selected term forward. Saving a fee schedule does not issue charges: billing is a separate review and confirmation step.
+
+Choose the academic period in the header. It is remembered in a secure production cookie and carried through navigation and exports. Student profiles show financial totals across all periods, with separate Overview, Statement, Payments, and Details & enrollment sections. Payment and individual-charge forms search students by name, admission number or class. Guardian registration shows either new-contact fields or an existing-contact selector. Validation marks fields, focuses the first error and retains entries. Successful saves focus a result with relevant next actions. Payment reversals require review before confirmation. Activity describes changes in plain language, with technical details available on demand.
+
+## Architecture
+
+`src/app` owns routes and server-action entry points. `src/components` contains shared UI. `src/modules/finance/service.ts` owns transaction-safe posting and allocation rules. `src/modules/school` supplies authorized reporting queries and MongoDB aggregation pipelines. `src/server/db` contains the MongoDB connection, document validation, reference checks, indexes and shared balance aggregations. `npm run db:migrate` creates collections and indexes; it does not execute the preserved PostgreSQL migration files. The reusable UI skill is in `design/skills/school-finance-ui`.
+
+Money is stored as integer minor units and validated before writes. Unique indexes protect admission numbers, enrollments, primary guardian links, receipt numbers, payment idempotency keys and posted external references. Financial writes increment a student version inside a snapshot transaction, causing competing allocations to retry against fresh data. Payments, receipt counters, allocations and audit events commit together with majority write concern. Class schedule application uses a bounded transaction per student and is safe to retry after partial completion. Charge amounts are snapshots; changing a schedule does not rewrite posted bills. Reversals retain original receipts and allocations and exclude them from active settlement calculations. CSV text values are escaped against spreadsheet formula injection. Expired sessions are checked at read time and cleaned by a TTL index.
+
+This is a single-school fee receivables application. It does not collect online payments, move funds, send reminders, manage payroll, or provide a general accounting ledger. A reversal corrects the application's record; it does not issue a bank refund. Reports currently show current balances for the selected academic period, not historical “as of” snapshots. Student lists are paginated, while payment/charge/audit registers show a stated recent-record limit.
+
+## Verify
+
+```bash
+npm run typecheck
+npm test
+npm run build
+npm run test:smoke
+npm run format:check
+```
+
+Financial integration tests start an isolated temporary MongoDB replica set using `mongodb-memory-server`, never your configured school database. The first run downloads a MongoDB binary into `/tmp/schoolledger-mongodb-binaries`; tests require permission to start local processes and open a local port. They cover keyboard student selection, field-error focus, preservation of entered values, reversal confirmation, period-aware navigation, FIFO allocation, reusable credit, concurrent submissions, unique receipts/references, reversals, discounts, full transaction rollback, schedule reapplication, relationship constraints and cross-period settlement.
+
+## Production configuration
+
+Set `MONGODB_URI` and `MONGODB_DATABASE` using your host's secret/environment settings. Use a separate production database, `SEED_DEMO=false`, your school name/currency, and the initial administrator credentials for bootstrap. Run setup from a trusted release runner that can reach Atlas, then build/start the application:
+
+```bash
+npm ci
+npm run db:migrate
+npm run db:seed
+npm run build
+npm start
+```
+
+Use a setup role allowed to create collections and indexes. Use a runtime role restricted to the application database. Keep TLS certificate verification enabled. The application validates documents and references; direct manual writes to financial collections are unsupported. Keep `.env.local`, database exports and backups out of version control. Serve over HTTPS; production cookies are secure-only. Complete backup/restore, monitoring and browser acceptance checks before onboarding live records.
+
+### Cloudflare Workers
+
+This database migration does not configure or deploy a Cloudflare Worker. The project still builds as a standard Next.js Node.js application. Workers deployment needs a compatible Next.js build integration plus request-scoped MongoDB connections (or database operations hosted in a Durable Object), Node compatibility, Atlas network access, and Workers-runtime verification. The current connection pool is intended for Node.js processes; do not share its sockets across Worker requests. See [Cloudflare's MongoDB connection guide](https://developers.cloudflare.com/workers/databases/third-party-integrations/mongodb/) and [Next.js deployment guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/). Hyperdrive does not support MongoDB. Atlas's free tier covers the database only; application hosting has its own limits and pricing.
+
+Choose email recovery, MFA, external payment integration and historical snapshot reporting explicitly before extending those workflows.

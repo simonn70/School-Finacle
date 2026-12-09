@@ -17,21 +17,21 @@ export default async function ArrearsPage({
     all = ctx.period ? await studentBalances(String(ctx.period.id)) : [];
   const students = all
     .filter((s) =>
-      search.overdue === 'true' ? number(s.overdue) > 0 : number(s.billed) > number(s.paid),
+      search.overdue === 'true' ? number(s.overdue) > 0 : number(s.total_outstanding) > 0,
     )
     .sort(
       (a, b) =>
         number(b.overdue) - number(a.overdue) ||
-        number(b.billed) - number(b.paid) - (number(a.billed) - number(a.paid)),
+        number(b.total_outstanding) - number(a.total_outstanding),
     );
   const currency = String(ctx.settings.currency),
-    outstanding = all.reduce((sum, s) => sum + number(s.billed) - number(s.paid), 0),
+    outstanding = all.reduce((sum, s) => sum + number(s.total_outstanding), 0),
     overdue = all.reduce((sum, s) => sum + number(s.overdue), 0);
   return (
     <>
       <PageHeading
         title="Outstanding fees"
-        description="Distinguish unpaid balances from fees whose due dates have passed."
+        description="Unpaid fees from earlier terms and the selected period, including students not yet re-enrolled."
       >
         <Link
           className="button"
@@ -62,7 +62,7 @@ export default async function ArrearsPage({
       )}
       <div className="summary-grid three">
         <div className="card summary">
-          <small>Outstanding</small>
+          <small>Total owed · through selected period</small>
           <strong>{money(outstanding, currency)}</strong>
         </div>
         <div className="card summary">
@@ -74,6 +74,10 @@ export default async function ArrearsPage({
           <strong>{students.length}</strong>
         </div>
       </div>
+      <p className="scope-note">
+        Live balances include earlier periods and exclude later periods. Earlier debts remain on
+        their original charges; this is not a historical snapshot.
+      </p>
       <section className="card accounts">
         <StudentsTable students={students} currency={currency} />
       </section>

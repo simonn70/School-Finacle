@@ -32,6 +32,20 @@ export default async function StudentPage({
   if (!detail) notFound();
   const { student: s } = detail,
     currency = String(ctx.settings.currency);
+  const selectedEnrollment = detail.enrollments.find((e) => e.period_id === ctx.period?.id);
+  const periodBalances = ctx.periods
+    .map((period) => {
+      const charges = detail.charges.filter((c) => c.period_id === period.id);
+      const billed = charges.reduce((sum, c) => sum + number(c.net_amount), 0);
+      const paid = charges.reduce((sum, c) => sum + number(c.paid_amount), 0);
+      return { period, billed, paid, outstanding: billed - paid };
+    })
+    .filter((row) => row.billed || row.paid);
+  const earlierOwed = periodBalances
+    .filter((row) => ctx.period && String(row.period.starts_on) < String(ctx.period.starts_on))
+    .reduce((sum, row) => sum + row.outstanding, 0);
+  const currentOwed =
+    periodBalances.find((row) => row.period.id === ctx.period?.id)?.outstanding || 0;
   const billed = detail.charges.reduce((sum, c) => sum + number(c.net_amount), 0),
     paid = detail.charges.reduce((sum, c) => sum + number(c.paid_amount), 0),
     credit = detail.payments
@@ -41,7 +55,7 @@ export default async function StudentPage({
     <>
       <PageHeading
         title={`${s.first_name} ${s.last_name}`}
-        description={`${s.admission_number} · ${detail.enrollments[0]?.class_name || 'Not enrolled'} · ${s.status}`}
+        description={`${s.admission_number} · ${selectedEnrollment?.class_name || 'Not enrolled in selected period'} · ${s.status}`}
       >
         <PrintButton />
         {user.role !== 'VIEWER' && (
@@ -90,6 +104,21 @@ export default async function StudentPage({
         Financial totals and statements cover all academic periods. New payments and enrollments use
         the selected academic period.
       </p>
+      {ctx.period && (
+        <p className="alert neutral">
+          {String(ctx.period.name)}: {money(earlierOwed, currency)} owed from earlier periods +{' '}
+          {money(currentOwed, currency)} owed for this period ={' '}
+          {money(earlierOwed + currentOwed, currency)} total through this period. Balances reflect
+          payments posted so far.
+        </p>
+      )}
+      {user.role !== 'VIEWER' && !selectedEnrollment && s.status === 'ACTIVE' && (
+        <p className="alert neutral">
+          This student needs enrollment in the selected period.{' '}
+          <Link href={`/students/${id}?view=details#enrollment`}>Enroll this student</Link> or{' '}
+          <Link href="/students/enroll">enroll a class of existing students</Link>.
+        </p>
+      )}
       <nav className="profile-tabs no-print" aria-label="Student sections">
         {[
           ['overview', 'Overview'],
@@ -162,6 +191,38 @@ export default async function StudentPage({
         aria-label="Student statement"
         hidden={view !== 'statement'}
       >
+        <Panel
+          title="Balances by academic period"
+          description="Each debt remains linked to its original term. Payments received in a later term can settle these charges."
+        >
+          <div
+            className="table-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label="Balances by academic period"
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th>Academic period</th>
+                  <th className="numeric">Net billed</th>
+                  <th className="numeric">Paid toward fees</th>
+                  <th className="numeric">Still owed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {periodBalances.map((row) => (
+                  <tr key={row.period.id}>
+                    <td>{String(row.period.name)}</td>
+                    <td className="numeric">{money(row.billed, currency)}</td>
+                    <td className="numeric">{money(row.paid, currency)}</td>
+                    <td className="numeric">{money(row.outstanding, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
         <Panel
           title="Fee statement"
           description="All academic periods · charge amounts include approved adjustments."
@@ -399,9 +460,10 @@ export default async function StudentPage({
                 </div>
               </ActionForm>
             </details>
-            <div className="two-columns">
+            <div className="two-columns" id="enrollment">
               <DisclosurePanel
-                title="Add enrollment"
+                title="Enroll existing student"
+                open={!selectedEnrollment}
                 description="One class per academic period. Historical bills remain unchanged."
               >
                 <ActionForm action={enrollAction} submitLabel="Add enrollment">

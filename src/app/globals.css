@@ -3039,3 +3039,11 @@ html[data-theme='dark'] {
     display: none;
   }
 }
+
+/* Selection controls keep their native compact size within enrollment tables. */
+input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  accent-color: var(--brand);
+}

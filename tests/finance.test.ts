@@ -419,3 +419,154 @@ test('existing databases initialize admission numbering on registration without 
   await initializeDatabase(await nativeDatabase());
   assert.equal((await db().findOne('counters', { id: 'admissions' }))?.value, sequence);
 });
+
+// Cross-cycle enrollment and reporting use the same aggregation as the UI and CSV.
+import { enrollStudent, rolloverStudents } from '../src/modules/students/service';
+import { studentBalanceRows } from '../src/server/db/student-balances';
+async function cycle() {
+  const source = await db().insert('periods', {
+    name: `Earlier ${randomUUID()}`,
+    academic_year: '2025',
+    starts_on: '2025-01-01',
+    ends_on: '2025-12-31',
+  });
+  const sid = randomUUID();
+  await db().insert('students', {
+    id: sid,
+    admission_number: `CYCLE-${sid}`,
+    first_name: 'Returning',
+    last_name: 'Learner',
+  });
+  await db().insert('enrollments', { student_id: sid, period_id: source.id, class_id: classId });
+  const input = {
+    sourcePeriodId: source.id,
+    sourceClassId: classId,
+    periodId: period,
+    classId,
+    studentIds: [sid],
+  };
+  return { sid, source, input };
+}
+const cycleBalance = async (sid: string, pid: string = period) =>
+  (await studentBalanceRows(pid)).find((s) => s.id === sid)!;
+test('rollover preserves student identity and prior debt, issues no charges, and retries safely', async () => {
+  const { sid, source, input } = await cycle();
+  await issueCharge(actor, {
+    studentId: sid,
+    periodId: source.id,
+    amount: '100',
+    dueOn: '2025-02-01',
+    description: 'Earlier tuition',
+  });
+  const original = await db().findOne('students', { id: sid });
+  const before = await cycleBalance(sid);
+  assert.equal(before.class_id, undefined);
+  assert.equal(before.prior_outstanding, 10000);
+  assert.equal(before.total_outstanding, 10000);
+  const [first, second] = await Promise.all([
+    rolloverStudents(actor, input),
+    rolloverStudents(actor, input),
+  ]);
+  assert.equal(first.enrolled + second.enrolled, 1);
+  assert.equal(first.skipped + second.skipped, 1);
+  assert.equal(
+    (await db().findOne('students', { id: sid }))?.admission_number,
+    original?.admission_number,
+  );
+  assert.equal(await db().count('enrollments', { student_id: sid }), 2);
+  assert.equal(await db().count('charges', { student_id: sid }), 1);
+  assert.equal(await db().count('audit_events', { entity_id: sid, action: 'STUDENT_ENROLLED' }), 1);
+  assert.equal((await cycleBalance(sid)).prior_outstanding, 10000);
+  assert.deepEqual(await rolloverStudents(actor, { ...input, studentIds: [sid, sid] }), {
+    enrolled: 0,
+    skipped: 1,
+  });
+});
+test('rollover skips an existing destination class and individual enrollment cannot overwrite it', async () => {
+  const { sid, input } = await cycle();
+  const other = await db().insert('classes', { name: `Promoted ${randomUUID()}` });
+  assert.equal(
+    (await enrollStudent(actor, { studentId: sid, periodId: period, classId: other.id })).created,
+    true,
+  );
+  assert.deepEqual(await rolloverStudents(actor, input), { enrolled: 0, skipped: 1 });
+  assert.deepEqual(await enrollStudent(actor, { studentId: sid, periodId: period, classId }), {
+    created: false,
+    differentClass: true,
+  });
+  assert.equal(
+    (await db().findOne('enrollments', { student_id: sid, period_id: period }))?.class_id,
+    other.id,
+  );
+});
+test('rollover rejects invalid periods, source membership, inactive students and empty selections atomically', async () => {
+  const { sid, source, input } = await cycle();
+  await assert.rejects(
+    rolloverStudents(actor, { ...input, periodId: source.id }),
+    /must start after/,
+  );
+  await assert.rejects(
+    rolloverStudents(actor, { ...input, studentIds: [] }),
+    /Select at least one/,
+  );
+  await assert.rejects(
+    rolloverStudents(actor, { ...input, studentIds: [sid, randomUUID()] }),
+    /source class/,
+  );
+  assert.equal(await db().count('enrollments', { student_id: sid, period_id: period }), 0);
+  await db().update('students', { id: sid }, { $set: { status: 'GRADUATED' } });
+  await assert.rejects(rolloverStudents(actor, input), /Only active students/);
+  assert.equal(await db().count('audit_events', { entity_id: sid, action: 'STUDENT_ENROLLED' }), 0);
+});
+test('later-term payments settle earlier debt once and reversal restores per-period reporting', async () => {
+  const { sid, source, input } = await cycle();
+  await issueCharge(actor, {
+    studentId: sid,
+    periodId: source.id,
+    amount: '100',
+    dueOn: '2025-02-01',
+    description: 'Earlier fees',
+  });
+  await rolloverStudents(actor, input);
+  await charge(sid, '200');
+  const future = await db().insert('periods', {
+    name: `Future ${randomUUID()}`,
+    academic_year: '2027',
+    starts_on: '2027-01-01',
+    ends_on: '2027-12-31',
+  });
+  await enrollStudent(actor, { studentId: sid, periodId: future.id, classId });
+  await issueCharge(actor, {
+    studentId: sid,
+    periodId: future.id,
+    amount: '400',
+    dueOn: '2027-01-05',
+    description: 'Future fees',
+  });
+  let row = await cycleBalance(sid);
+  assert.equal(row.billed, 20000);
+  assert.equal(row.prior_outstanding, 10000);
+  assert.equal(row.total_outstanding, 30000); // excludes the future 400
+  const payment = await postPayment(actor, pay(sid, '150'));
+  row = await cycleBalance(sid);
+  assert.equal(row.prior_outstanding, 0);
+  assert.equal(row.paid, 5000);
+  assert.equal(row.current_outstanding, 15000);
+  assert.equal(row.total_outstanding, 15000);
+  assert.equal((await cycleBalance(sid, source.id)).total_outstanding, 0);
+  await reversePayment(actor, payment.id, 'Correct cross-period payment');
+  row = await cycleBalance(sid);
+  assert.equal(row.prior_outstanding, 10000);
+  assert.equal(row.total_outstanding, 30000);
+  assert.equal(row.overdue, 30000);
+  assert.equal(row.current_overdue, 20000);
+});
+test('available credit stays with the student during rollover and settles new fees once', async () => {
+  const { sid, source, input } = await cycle();
+  await postPayment(actor, { ...pay(sid, '80'), periodId: source.id, paidOn: '2025-02-01' });
+  await rolloverStudents(actor, input);
+  assert.equal((await cycleBalance(sid)).credit, 8000);
+  await charge(sid, '100');
+  assert.equal((await cycleBalance(sid)).credit, 0);
+  assert.equal((await cycleBalance(sid)).total_outstanding, 2000);
+});

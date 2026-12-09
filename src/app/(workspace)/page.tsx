@@ -33,7 +33,9 @@ export default async function Dashboard({
   ]);
   const overdue = prioritizeAccounts(students),
     missingEnrollment = students.filter((s) => s.status === 'ACTIVE' && !s.class_id),
-    canWrite = user.role !== 'VIEWER';
+    canWrite = user.role !== 'VIEWER',
+    currentOverdueCount = students.filter((s) => number(s.current_overdue) > 0).length,
+    throughOverdue = students.reduce((sum, s) => sum + number(s.overdue), 0);
   return (
     <>
       <PageHeading
@@ -66,8 +68,8 @@ export default async function Dashboard({
             <span>Still owed</span>
             <strong>{money(position.owed, currency)}</strong>
             <small>
-              {money(position.overdue, currency)} overdue · {overdue.length} student
-              {overdue.length === 1 ? '' : 's'}
+              {money(position.overdue, currency)} overdue · {currentOverdueCount} student
+              {currentOverdueCount === 1 ? '' : 's'}
             </small>
           </div>
         </div>
@@ -99,15 +101,18 @@ export default async function Dashboard({
                     overdue fees
                   </strong>
                   <small>
-                    {money(position.overdue, currency)} is past its due date. Review accounts and
-                    guardian contacts.
+                    {money(throughOverdue, currency)} across this and earlier periods is past its
+                    due date. Review accounts and guardian contacts.
                   </small>
                 </span>
                 <ArrowRight size={18} />
               </Link>
             )}
             {missingEnrollment.length > 0 && (
-              <Link className="attention-item" href="/students?status=UNENROLLED">
+              <Link
+                className="attention-item"
+                href={canWrite ? '/students/enroll' : '/students?status=UNENROLLED'}
+              >
                 <span>
                   <strong>
                     {missingEnrollment.length} active{' '}

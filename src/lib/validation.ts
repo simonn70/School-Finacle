@@ -61,3 +61,15 @@ export const studentSchema = z
         path: ['guardianPhone'],
       });
   });
+
+export const enrollmentSchema = z.object({ studentId: id, classId: id, periodId: id });
+export const rolloverSchema = z.object({
+  sourcePeriodId: id,
+  sourceClassId: id,
+  periodId: id,
+  classId: id,
+  studentIds: z
+    .array(id)
+    .min(1, 'Select at least one student.')
+    .max(500, 'Enroll up to 500 students at a time.'),
+});

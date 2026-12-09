@@ -81,7 +81,7 @@ if response.url.endswith('/login'):
 assert "This term’s fees" in dashboard and "Still owed" in dashboard and "Needs attention" in dashboard
 print("PASS server-action login and authenticated dashboard")
 
-for route, expected in [('/students','Student records'),('/guardians','Guardian directory'),('/academics','Academic periods'),('/billing','Class fee schedules'),('/payments','Payment register'),('/payments/new','Post payment'),('/reports','Arrears aging'),('/arrears','Outstanding fees'),('/audit','Recent activity'),('/settings','Staff accounts'),('/students/new','Primary guardian')]:
+for route, expected in [('/students','Student records'),('/guardians','Guardian directory'),('/academics','Academic periods'),('/billing','Class fee schedules'),('/payments','Payment register'),('/payments/new','Post payment'),('/reports','Selected-period arrears aging'),('/arrears','Outstanding fees'),('/audit','Recent activity'),('/settings','Staff accounts'),('/students/new','Primary guardian')]:
     response = opener.open(BASE + route, timeout=60)
     assert response.status == 200 and expected in response.read().decode(), f"Failed {route}"
     print(f"PASS {route}")
@@ -130,9 +130,9 @@ assert 'Admission number' in csv_body
 if os.environ.get('SMOKE_VERIFY_DEMO_TOTALS') == 'true':
     rows = list(csv.DictReader(io.StringIO(csv_body)))
     assert len(rows) == 24
-    assert sum(Decimal(row['Net billed (GHS)']) for row in rows) == Decimal('62400')
+    assert sum(Decimal(row['Period net billed (GHS)']) for row in rows) == Decimal('62400')
     assert sum(Decimal(row['Paid toward fees']) for row in rows) == Decimal('39440')
-    assert sum(Decimal(row['Outstanding']) for row in rows) == Decimal('22960')
+    assert sum(Decimal(row['Total outstanding through selected period']) for row in rows) == Decimal('22960')
     assert sum(Decimal(row['Available credit']) for row in rows) == Decimal('800')
     print('PASS report balances match expected demo bills, allocations, outstanding and credit')
 print("PASS authenticated CSV export")
@@ -150,7 +150,7 @@ if os.environ.get('SMOKE_PREVIOUS_PERIOD'):
     assert 'Previous Term' in report_html
     assert 'href="/billing?period=' + previous + '"' in report_html
     previous_rows = list(csv.DictReader(io.StringIO(opener.open(BASE + '/api/reports', timeout=60).read().decode('utf-8-sig'))))
-    assert sum(Decimal(row['Net billed (GHS)']) for row in previous_rows) == 0
+    assert sum(Decimal(row['Period net billed (GHS)']) for row in previous_rows) == 0
     parser = Forms()
     parser.feed(report_html)
     period_form = next(form for form in parser.forms if 'workspacePeriod' in form['names'])
@@ -244,6 +244,32 @@ activity = get_html('/audit')
 assert 'Payment recorded' in activity and 'Journey Learner' in activity and 'Journey Class' in activity
 assert 'Collection trend' in get_html('/reports') and 'Collection trend' not in updated_overview
 print('PASS payment receipt, term equation, priority accounts, reports and readable activity agree')
+
+# Start a new cycle with outstanding fees and enroll the same identity.
+route = '/academics?task=period'
+form = form_for(get_html(route), 'academicYear', 'startsOn')
+response = post_form(route, {**form['fields'], 'name':'Next Cycle ' + suffix, 'academicYear':str(year + 1), 'startsOn':f'{year + 1}-01-01', 'endsOn':f'{year + 1}-12-31'})
+next_period = parse_qs(urlparse(response.url).query)['period'][0]
+response.read()
+route = '/students/enroll?' + urlencode({'period': next_period, 'sourcePeriod': journey_period, 'sourceClass': class_id, 'class': class_id})
+enrollment_html = get_html(route)
+assert 'Journey Learner' in enrollment_html and admission_preview in enrollment_html
+form = form_for(enrollment_html, 'sourcePeriodId', 'sourceClassId', 'classId')
+response = post_form(route, {**form['fields'], 'studentIds': journey_student})
+assert '1 student enrolled' in response.read().decode()
+next_rows = list(csv.DictReader(io.StringIO(get_html('/api/reports?period=' + next_period).lstrip('\ufeff'))))
+learner = next(row for row in next_rows if row['Admission number'] == admission_preview)
+assert learner['Class'] == class_name
+assert Decimal(learner['Period net billed (GHS)']) == 0
+assert Decimal(learner['Earlier periods outstanding']) == 150
+assert Decimal(learner['Total outstanding through selected period']) == 150
+# Replaying the same request cannot duplicate enrollment or debt.
+response = post_form(route, {**form['fields'], 'studentIds': journey_student})
+assert '0 students enrolled. 1 already enrolled and skipped.' in response.read().decode()
+statement = get_html('/students/' + journey_student + '?view=statement&period=' + next_period)
+assert 'Balances by academic period' in statement and period_name in statement
+assert 'Journey Learner' in re.sub(r'<!--.*?-->', '', get_html('/arrears?period=' + next_period))
+print('PASS existing-student cycle enrollment preserves identity, prior debt, statements and export without rebilling')
 
 response = opener.open(BASE + '/payments/new', timeout=60)
 parser = Forms()

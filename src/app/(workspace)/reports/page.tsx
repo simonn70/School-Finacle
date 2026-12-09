@@ -1,7 +1,7 @@
 import { arrearsAging } from '@/modules/school/registers';
 import { PeriodLink as Link } from '@/components/period-context';
 import { requireUser } from '@/server/auth';
-import { schoolContext, financeDashboard } from '@/modules/school/queries';
+import { schoolContext, financeDashboard, studentBalances } from '@/modules/school/queries';
 import { number } from '@/server/db';
 import { money, isoDate } from '@/lib/money';
 import { PageHeading, Panel } from '@/components/ui';
@@ -21,7 +21,13 @@ export default async function ReportsPage({
     );
   const periodId = String(ctx.period.id),
     data = await financeDashboard(periodId);
-  const aging = (await arrearsAging(periodId)).rows[0];
+  const [agingData, students] = await Promise.all([
+    arrearsAging(periodId),
+    studentBalances(periodId),
+  ]);
+  const aging = agingData.rows[0];
+  const priorOutstanding = students.reduce((sum, s) => sum + number(s.prior_outstanding), 0);
+  const totalOutstanding = students.reduce((sum, s) => sum + number(s.total_outstanding), 0);
   return (
     <>
       <PageHeading
@@ -53,6 +59,30 @@ export default async function ReportsPage({
           <small>{money(number(data.summary.overdue), currency)} overdue</small>
         </div>
       </div>
+      <Panel
+        title="Debt through the selected period"
+        description="Live unpaid balances across all student records, including students not yet enrolled in this term. Later periods are excluded; these are not historical opening balances."
+      >
+        <div className="summary-grid three">
+          <div className="summary">
+            <small>Earlier periods still owed</small>
+            <strong>{money(priorOutstanding, currency)}</strong>
+          </div>
+          <div className="summary">
+            <small>Selected period still owed</small>
+            <strong>
+              {money(number(data.summary.billed) - number(data.summary.settled), currency)}
+            </strong>
+          </div>
+          <div className="summary">
+            <small>Total still owed</small>
+            <strong>{money(totalOutstanding, currency)}</strong>
+          </div>
+        </div>
+        <Link href="/arrears" className="text-link">
+          Review outstanding student balances →
+        </Link>
+      </Panel>
       <div className="charts-row report-charts">
         <Panel
           title="Collection trend"
@@ -131,7 +161,7 @@ export default async function ReportsPage({
         </div>
       </Panel>
       <Panel
-        title="Arrears aging"
+        title="Selected-period arrears aging"
         description="Outstanding charges grouped by days past their due date. Fees not yet due are excluded."
       >
         <div className="summary-grid">

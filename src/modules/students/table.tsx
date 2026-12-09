@@ -31,9 +31,10 @@ export function StudentsTable({
             <th>Student</th>
             <th>Class</th>
             {!compact && <th>Guardian</th>}
-            <th className="numeric">Net billed</th>
-            <th className="numeric">Paid toward fees</th>
-            <th className="numeric">Balance</th>
+            <th className="numeric">Period billed</th>
+            <th className="numeric">Paid toward period fees</th>
+            <th className="numeric">Earlier periods owed</th>
+            <th className="numeric">Total owed</th>
             <th>Status</th>
             <th>
               <span className="sr-only">Details</span>
@@ -44,7 +45,7 @@ export function StudentsTable({
           {students.map((s) => {
             const billed = number(s.billed),
               paid = number(s.paid),
-              balance = billed - paid;
+              balance = number(s.total_outstanding ?? billed - paid);
             return (
               <tr key={String(s.id)}>
                 <td>
@@ -70,8 +71,10 @@ export function StudentsTable({
                 )}
                 <td className="numeric">{money(billed, currency)}</td>
                 <td className="numeric">{money(paid, currency)}</td>
+                <td className="numeric">{money(number(s.prior_outstanding), currency)}</td>
                 <td className="numeric">
                   <strong>{money(balance, currency)}</strong>
+                  <small className="cell-sub">{money(billed - paid, currency)} this period</small>
                   {number(s.credit) > 0 && (
                     <small className="cell-sub text-green">
                       {money(number(s.credit), currency)} credit
@@ -81,7 +84,7 @@ export function StudentsTable({
                 <td>
                   <Badge tone={balance > 0 ? 'warning' : billed > 0 ? 'success' : 'neutral'}>
                     {balance > 0
-                      ? paid > 0
+                      ? paid > 0 && number(s.prior_outstanding) === 0
                         ? 'Part paid'
                         : 'Unpaid'
                       : billed > 0

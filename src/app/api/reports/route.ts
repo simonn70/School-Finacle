@@ -16,17 +16,19 @@ export async function GET(request: NextRequest) {
   const balances = await studentBalances(String(ctx.period.id));
   const rows = balances.filter(
     (s) =>
-      request.nextUrl.searchParams.get('outstanding') !== 'true' ||
-      number(s.billed) > number(s.paid),
+      request.nextUrl.searchParams.get('outstanding') !== 'true' || number(s.total_outstanding) > 0,
   );
   const csv = [
     [
       'Admission number',
       'Student',
       'Class',
-      `Net billed (${ctx.settings.currency})`,
+      'Selected period',
+      `Period net billed (${ctx.settings.currency})`,
       'Paid toward fees',
-      'Outstanding',
+      'Period outstanding',
+      'Earlier periods outstanding',
+      'Total outstanding through selected period',
       'Overdue',
       'Available credit',
     ],
@@ -34,9 +36,12 @@ export async function GET(request: NextRequest) {
       s.admission_number,
       `${s.first_name} ${s.last_name}`,
       s.class_name,
+      ctx.period!.name,
       (number(s.billed) / 100).toFixed(2),
       (number(s.paid) / 100).toFixed(2),
       ((number(s.billed) - number(s.paid)) / 100).toFixed(2),
+      (number(s.prior_outstanding) / 100).toFixed(2),
+      (number(s.total_outstanding) / 100).toFixed(2),
       (number(s.overdue) / 100).toFixed(2),
       (number(s.credit) / 100).toFixed(2),
     ]),

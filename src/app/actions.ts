@@ -12,7 +12,7 @@ import { db } from '@/server/db';
 import { DatabaseConfigurationError } from '@/server/db/connection';
 import { audit } from '@/server/audit';
 import { text, optionalText, email, date, id, amount, birthDate } from '@/lib/validation';
-import { registerStudent } from '@/modules/students/service';
+import { enrollStudent, rolloverStudents, registerStudent } from '@/modules/students/service';
 import { toMinor } from '@/lib/money';
 import {
   postPayment,
@@ -133,21 +133,17 @@ export async function enrollAction(_: ActionState, form: FormData): Promise<Acti
   const user = await requireFinance();
   try {
     const v = z.object({ studentId: id, classId: id, periodId: id }).parse(fields(form));
-    await db().transaction(async (tx) => {
-      await tx.insert('enrollments', {
-        id: randomUUID(),
-        student_id: v.studentId,
-        class_id: v.classId,
-        period_id: v.periodId,
-      });
-      await audit(tx, user.id, 'STUDENT_ENROLLED', 'student', v.studentId, {
-        classId: v.classId,
-        periodId: v.periodId,
-      });
-    });
+    const result = await enrollStudent(user.id, v);
+    if (result.differentClass)
+      return {
+        error:
+          'This student is already enrolled in another class for this period. The existing enrollment was kept.',
+      };
     refresh();
     return {
-      success: 'Enrollment saved. Previous enrollments and bills are preserved.',
+      success: result.created
+        ? 'Enrollment saved. Previous enrollments and balances are preserved. Issue the new period’s fees separately.'
+        : 'This student is already enrolled in this class for this period.',
       nextActions: [
         {
           label: 'Set class fees',
@@ -160,6 +156,32 @@ export async function enrollAction(_: ActionState, form: FormData): Promise<Acti
     return errorState(e);
   }
 }
+export async function rolloverAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireFinance();
+  try {
+    const result = await rolloverStudents(user.id, {
+      ...fields(form),
+      studentIds: form.getAll('studentIds'),
+    });
+    refresh();
+    return {
+      success: `${result.enrolled} student${result.enrolled === 1 ? '' : 's'} enrolled. ${result.skipped} already enrolled and skipped. Earlier balances remain linked to their original periods. New fees must be issued separately.`,
+      nextActions: [
+        {
+          label: 'Review enrolled students',
+          href: `/students?class=${form.get('classId')}&period=${form.get('periodId')}`,
+        },
+        {
+          label: 'Set and issue class fees',
+          href: `/billing?class=${form.get('classId')}&period=${form.get('periodId')}`,
+        },
+      ],
+    };
+  } catch (error) {
+    return errorState(error);
+  }
+}
+
 export async function guardianAction(_: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireFinance();
   let destination = '';

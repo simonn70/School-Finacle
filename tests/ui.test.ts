@@ -312,3 +312,41 @@ test('successful saves focus the result and expose a useful next step', async ()
   assert.equal(document.activeElement, result);
   assert.equal(result.querySelector('a')?.getAttribute('href'), '/students/new?class=class-one');
 });
+
+import { EnrollmentSelection } from '../src/modules/students/enrollment-selection';
+test('class enrollment selection skips enrolled students and keeps selected IDs while searching', async () => {
+  let submitted: string[] = [];
+  await mount(
+    h(EnrollmentSelection, {
+      candidates: [
+        { id: 'ama', name: 'Ama Owusu', admission: 'ADM-01', balance: 10000, enrolledClass: '' },
+        { id: 'kojo', name: 'Kojo Mensah', admission: 'ADM-02', balance: 0, enrolledClass: '' },
+        {
+          id: 'esi',
+          name: 'Esi Doe',
+          admission: 'ADM-03',
+          balance: 5000,
+          enrolledClass: 'Basic 2',
+        },
+      ],
+      sourcePeriodId: 'old',
+      sourceClassId: 'basic1',
+      periodId: 'new',
+      classId: 'basic2',
+      currency: 'GHS',
+      action: async (_, form) => {
+        submitted = form.getAll('studentIds').map(String);
+        return { success: 'Enrollment saved.' };
+      },
+    }),
+  );
+  const boxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  assert.equal(boxes[2].disabled, true);
+  await act(async () => boxes[0].click());
+  await type(container.querySelector<HTMLInputElement>('input[type="search"]')!, 'Kojo');
+  assert.equal(container.querySelectorAll('tbody tr').length, 1);
+  assert.equal(container.querySelector<HTMLInputElement>('[name="studentIds"]')?.value, 'ama');
+  await click(container.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+  assert.deepEqual(submitted, ['ama']);
+  assert.match(container.querySelector('[role="status"]')!.textContent!, /Enrollment saved/);
+});

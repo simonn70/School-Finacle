@@ -1,3 +1,4 @@
+import { PeriodLink as Link } from '@/components/period-context';
 import { StudentNav } from '@/components/workflows';
 import { schoolContext, studentBalances } from '@/modules/school/queries';
 import { requireUser } from '@/server/auth';
@@ -30,9 +31,9 @@ export default async function StudentsPage({
         (search.status === 'UNENROLLED'
           ? s.status === 'ACTIVE' && !s.class_id
           : search.status === 'OUTSTANDING'
-            ? number(s.billed) > number(s.paid)
+            ? number(s.total_outstanding) > 0
             : search.status === 'SETTLED'
-              ? number(s.billed) > 0 && number(s.billed) === number(s.paid)
+              ? (number(s.billed) > 0 || number(s.paid) > 0) && number(s.total_outstanding) === 0
               : s.status === search.status)),
   );
   const page = Math.max(
@@ -46,7 +47,14 @@ export default async function StudentsPage({
         title="Students"
         description="Student records, guardian contacts and financial balances in one place."
       >
-        {user.role !== 'VIEWER' && <AddLink href="/students/new">Add student</AddLink>}
+        {user.role !== 'VIEWER' && (
+          <>
+            <Link className="button" href="/students/enroll">
+              Enroll existing students
+            </Link>
+            <AddLink href="/students/new">Add student</AddLink>
+          </>
+        )}
       </PageHeading>
       <StudentNav />
       {ctx.period && (
@@ -54,6 +62,17 @@ export default async function StudentsPage({
           <span className="period-caption">{String(ctx.period?.name || 'No academic period')}</span>
           <span className="muted">{all.length} student records</span>
         </div>
+      )}
+      <p className="scope-note">
+        Balances show unpaid fees from earlier periods plus the selected period, at their current
+        settlement values. Later periods are excluded.
+      </p>
+      {user.role !== 'VIEWER' && all.some((s) => s.status === 'ACTIVE' && !s.class_id) && (
+        <p className="alert neutral">
+          {all.filter((s) => s.status === 'ACTIVE' && !s.class_id).length} active students need
+          enrollment in this period. <Link href="/students/enroll">Enroll existing students</Link>{' '}
+          or open a student’s Details & enrollment tab.
+        </p>
       )}
       <section className="card accounts">
         <form className="filter-form" method="get">

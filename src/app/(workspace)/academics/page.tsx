@@ -98,7 +98,8 @@ export default async function AcademicsPage({
           description={`The class is ready. ${savedClass.teacher_name ? 'Teacher: ' + savedClass.teacher_name + '.' : 'You can assign a teacher later.'} Next, enroll students for ${ctx.period?.name || 'the term'}.`}
           dismissHref="/academics?tab=classes"
           actions={[
-            { label: 'Add students to this class', href: `/students/new?class=${savedClass.id}` },
+            { label: 'Enroll existing students', href: `/students/enroll?class=${savedClass.id}` },
+            { label: 'Add new student', href: `/students/new?class=${savedClass.id}` },
             { label: 'Set class fees', href: `/billing?task=schedule&class=${savedClass.id}` },
             { label: 'Add another class', href: '/academics?task=class' },
           ]}
@@ -125,8 +126,8 @@ export default async function AcademicsPage({
           dismissHref="/academics?tab=periods"
           actions={[
             {
-              label: ctx.classes.length ? 'Enroll students' : 'Add a class',
-              href: ctx.classes.length ? '/students/new' : '/academics?task=class',
+              label: ctx.classes.length ? 'Enroll existing students' : 'Add a class',
+              href: ctx.classes.length ? '/students/enroll' : '/academics?task=class',
             },
             { label: 'View classes', href: '/academics?tab=classes' },
           ]}

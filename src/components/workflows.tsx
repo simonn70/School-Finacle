@@ -34,6 +34,7 @@ export function StudentNav({ active = 'Students' }: { active?: string }) {
       active={active}
       items={[
         { label: 'Students', href: '/students' },
+        { label: 'Enroll existing students', href: '/students/enroll' },
         { label: 'Guardians', href: '/guardians' },
       ]}
     />

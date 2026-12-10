@@ -1,0 +1,77 @@
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  min-width: 0;
+  text-align: left;
+  color: var(--text);
+}
+
+.crest {
+  display: block;
+  flex: 0 0 auto;
+  width: 43px;
+  height: auto;
+}
+
+.wordmark {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.name {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.4px;
+  overflow-wrap: anywhere;
+}
+
+.redeemer {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.8px;
+}
+
+.descriptor {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.5px;
+}
+
+.prominent {
+  gap: 18px;
+}
+
+.prominent .crest {
+  width: 66px;
+}
+
+.prominent .name {
+  font-size: clamp(27px, 7vw, 38px);
+}
+
+.prominent .descriptor {
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+@media print {
+  .brand {
+    color: #192e50;
+  }
+
+  .descriptor {
+    color: #475467;
+  }
+
+  .crest {
+    print-color-adjust: exact;
+  }
+}

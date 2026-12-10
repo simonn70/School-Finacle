@@ -6,7 +6,7 @@
     "ADMIN_EMAIL": "admin@school.local",
     "MONGODB_DATABASE": "schoolledger",
     "SCHOOL_CURRENCY": "GHS",
-    "SCHOOL_NAME": "Oakfield Academy",
+    "SCHOOL_NAME": "Redeemer Preparatory and JSS",
     "SEED_DEMO": "false",
   },
   "secrets": {

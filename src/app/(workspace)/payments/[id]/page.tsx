@@ -1,3 +1,4 @@
+import { SchoolBrand } from '@/components/school-brand';
 import { SavedNotice } from '@/components/workflows';
 import { paymentReceipt, receiptAllocations } from '@/modules/school/registers';
 import { notFound } from 'next/navigation';
@@ -48,10 +49,7 @@ export default async function ReceiptPage({
       <section className="card receipt-sheet">
         <div className="receipt-header">
           <div>
-            <div className="brand">
-              <span className="brand-icon">S</span>
-              {String(ctx.settings.school_name)}
-            </div>
+            <SchoolBrand name={String(ctx.settings.school_name)} />
             <p className="muted">Payment receipt</p>
           </div>
           <div>

@@ -1263,6 +1263,23 @@ html[data-theme='dark'] .admin {
 .brand {
   line-height: 1.2;
 }
+.school-brand-link {
+  display: block;
+  padding: 0 6px;
+  text-decoration: none;
+}
+.school-workspace-label {
+  margin: 22px 6px 10px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.3px;
+}
+.mobile-nav .school-brand-link {
+  margin-top: 25px;
+}
 .student {
   text-decoration: none;
   color: var(--text);

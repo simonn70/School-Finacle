@@ -2,6 +2,7 @@
 import { usePathname, useSearchParams } from 'next/navigation';
 import { PeriodLink as Link, SelectedPeriod } from './period-context';
 import { PeriodSelect } from './period-select';
+import { SchoolBrand } from './school-brand';
 import { selectPeriodAction } from '@/app/actions';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -111,22 +112,10 @@ export function Shell({
     .join('');
   const nav = (
     <>
-      <Link className="brand" href="/">
-        <span className="brand-icon">S</span>SchoolLedger
+      <Link className="school-brand-link" href="/" aria-label={`${schoolName} overview`}>
+        <SchoolBrand name={schoolName} />
       </Link>
-      <div className="school-picker">
-        <span className="school-avatar">
-          {schoolName
-            .split(' ')
-            .map((s) => s[0])
-            .slice(0, 2)
-            .join('')}
-        </span>
-        <div>
-          <strong>{schoolName}</strong>
-          <small>School workspace</small>
-        </div>
-      </div>
+      <p className="school-workspace-label">School finance workspace</p>
       <p className="nav-label">WORKSPACE</p>
       <nav aria-label="Main navigation">
         {links.map(({ href, label, icon: Icon, paths }) => {
@@ -287,7 +276,7 @@ export function Shell({
             )}
             {children}
             <footer className="page-footer">
-              <span>SchoolLedger · School finance, clearly organized.</span>
+              <span>{schoolName} · School finance</span>
               <span>Secure workspace · {new Date().getFullYear()}</span>
             </footer>
           </main>

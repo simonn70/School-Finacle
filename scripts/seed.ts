@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { db } from '../src/server/db';
 import { postPayment, issueCharge } from '../src/modules/finance/service';
+import { SCHOOL_NAME } from '../src/lib/school-brand';
 nextEnv.loadEnvConfig(process.cwd());
 const client = db();
 try {
@@ -28,7 +29,7 @@ try {
     { id: '1' },
     {
       id: '1',
-      school_name: process.env.SCHOOL_NAME || 'SchoolLedger Academy',
+      school_name: process.env.SCHOOL_NAME || SCHOOL_NAME,
       currency: process.env.SCHOOL_CURRENCY || 'GHS',
       demo: demo,
     },
